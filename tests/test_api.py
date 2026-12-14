@@ -304,3 +304,18 @@ async def test_command_preserves_api_errors(error):
     api._post_request = AsyncMock(side_effect=error)
     with pytest.raises(type(error)):
         await api.set_device_status("test", 1)
+
+
+@pytest.mark.parametrize(
+    ("page", "expected"),
+    [
+        ("const consentObj2Sig = 'abc123';", "abc123"),
+        ('const consentObj2Sig = "a/b+c=";', "a/b+c="),
+        ('const consentObj2Sig="q";', "q"),
+        ("<html>no signature</html>", None),
+    ],
+)
+async def test_extract_consent_signature(page, expected):
+    from custom_components.delonghi_comfort.api import extract_consent_signature
+
+    assert extract_consent_signature(page) == expected
