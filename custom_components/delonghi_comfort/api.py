@@ -3,6 +3,7 @@
 import asyncio
 import json
 import logging
+import re
 import urllib.parse
 from datetime import datetime
 from typing import Any
@@ -26,6 +27,18 @@ _LOGGER = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=15, connect=10)
 AUTH_TIMEOUT = 60
+
+# The consent page embeds the signature as a JS string literal. De'Longhi has
+# switched it between single and double quotes before, so accept either.
+_CONSENT_SIG_RE = re.compile(
+    r"""const\s+consentObj2Sig\s*=\s*(['"])(?P<sig>.*?)\1\s*;"""
+)
+
+
+def extract_consent_signature(page: str) -> str | None:
+    """Return the consent signature embedded in the consent page, if present."""
+    match = _CONSENT_SIG_RE.search(page)
+    return match.group("sig") if match else None
 
 # ---------------------------------------------------------------------------
 # Transport-level errors that indicate a *transient* network problem.
@@ -309,7 +322,12 @@ class DeLonghiAPI:
                     response.raise_for_status()
                     consent_text = await response.text()
 
-                signature = consent_text.split('const consentObj2Sig = "')[1].split('";')[0]
+                signature = extract_consent_signature(consent_text)
+                if not signature:
+                    raise DeLonghiConnectionError(
+                        "Consent page did not contain the expected signature "
+                        f"({len(consent_text)} bytes); De'Longhi may have changed their login page"
+                    )
 
                 # ----------------------------------------------------------
                 # Step 6: Authorisation continuation – obtain OIDC `code`
